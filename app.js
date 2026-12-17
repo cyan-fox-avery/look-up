@@ -4,11 +4,20 @@ import * as satellite from "https://cdn.jsdelivr.net/npm/satellite.js@7.0.1/+esm
 const STORAGE_LOCATION = "lookUpLocationV1";
 const STORAGE_TIME = "lookUpTimeFormatV1";
 const STORAGE_LANGUAGE = "lookUpLanguageV1";
-const CONSTELLATION_NAMES_URL = "https://cdn.jsdelivr.net/gh/ofrohn/d3-celestial@master/data/constellations.json";
-const CONSTELLATION_LINES_URL = "https://cdn.jsdelivr.net/gh/ofrohn/d3-celestial@master/data/constellations.lines.json";
-const NASA_MOON_YEAR = 2026;
-const NASA_MOON_NORTH_BASE = "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.";
-const NASA_MOON_SOUTH_BASE = "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005588/frames/730x730_1x1_30p/moon.";
+const CONSTELLATION_NAMES_URL = "https://cdn.jsdelivr.net/npm/d3-celestial@0.7.35/data/constellations.json";
+const CONSTELLATION_LINES_URL = "https://cdn.jsdelivr.net/npm/d3-celestial@0.7.35/data/constellations.lines.json";
+// NASA/GSFC "Moon Phase and Libration" hourly frames, one set per year.
+// NASA publishes the next year's set each autumn: add it here when it appears.
+const NASA_MOON_FRAMES = {
+2026: {
+north: "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005587/frames/730x730_1x1_30p/moon.",
+south: "https://svs.gsfc.nasa.gov/vis/a000000/a005500/a005588/frames/730x730_1x1_30p/moon."
+},
+2027: {
+north: "https://svs.gsfc.nasa.gov/vis/a000000/a005600/a005691/frames/730x730_1x1_30p/moon.",
+south: "https://svs.gsfc.nasa.gov/vis/a000000/a005600/a005692/frames/730x730_1x1_30p/moon."
+}
+};
 const HUMAN_DATA_REFRESH_MS = 45 * 60 * 1000;
 const PLANETS = [Astronomy.Body.Mercury, Astronomy.Body.Venus, Astronomy.Body.Mars, Astronomy.Body.Jupiter, Astronomy.Body.Saturn];
 const state = {
@@ -501,6 +510,17 @@ if (state.location) refreshAstronomyOnly();
 setInterval(() => {
 if (state.location) refreshDashboard();
 }, 10 * 60 * 1000);
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+if (document.hidden) {
+hiddenAt = Date.now();
+return;
+}
+if (!state.location) return;
+// Phones pause timers in the background, so catch up as soon as the page is back.
+if (hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) refreshDashboard();
+else refreshAstronomyOnly();
+});
 }
 
 function bindEvents() {
@@ -958,12 +978,12 @@ el("gaugeLabel").textContent = label;
 const needle = el("gaugeNeedle");
 if (index === null || index === undefined) {
 needle.style.opacity = "0.28";
-needle.setAttribute("transform", "rotate(0 110 110)");
+needle.style.transform = "rotate(0deg)";
 return;
 }
 const angles = [-72, -36, 0, 36, 72];
 needle.style.opacity = "1";
-needle.setAttribute("transform", `rotate(${angles[index]} 110 110)`);
+needle.style.transform = `rotate(${angles[index]}deg)`;
 }
 
 function summarizeTonight(a) {
@@ -1148,12 +1168,15 @@ image.src = url;
 
 function nasaMoonImageUrl(date) {
 if (!(date instanceof Date) || Number.isNaN(date.getTime())) return null;
-if (date.getUTCFullYear() !== NASA_MOON_YEAR) return null;
-const yearStart = Date.UTC(NASA_MOON_YEAR, 0, 1, 0, 0, 0);
+const year = date.getUTCFullYear();
+const frames = NASA_MOON_FRAMES[year];
+if (!frames) return null;
+const yearStart = Date.UTC(year, 0, 1, 0, 0, 0);
 const frame = Math.floor((date.getTime() - yearStart) / 3600000) + 1;
-if (frame < 1 || frame > 8760) return null;
+const framesInYear = (Date.UTC(year + 1, 0, 1) - yearStart) / 3600000;
+if (frame < 1 || frame > Math.min(8760, framesInYear)) return null;
 const number = String(frame).padStart(4, "0");
-const base = state.location?.lat < 0 ? NASA_MOON_SOUTH_BASE : NASA_MOON_NORTH_BASE;
+const base = state.location?.lat < 0 ? frames.south : frames.north;
 return `${base}${number}.jpg`;
 }
 
@@ -1458,7 +1481,7 @@ shadow = 0;
 }
 if (shadow < 0.65) visible.push({date, look, shadow});
 }
-if (!visible.length || !max || max.look.elevation < 10) return null;
+if (!visible.length) return null;
 const first = visible[0];
 const last = visible[visible.length - 1];
 let closest = visible[0];
@@ -1467,6 +1490,7 @@ for (const sample of visible) {
 if (sample.look.range < closest.look.range) closest = sample;
 if (sample.look.elevation > highestVisible.look.elevation) highestVisible = sample;
 }
+if (highestVisible.look.elevation < 10) return null;
 return {
 start: first.date,
 end: last.date,
@@ -1493,7 +1517,7 @@ const pass = state.issPass;
 const cloud = weatherAt(pass.peakTime)?.cloud;
 const cloudNote = Number.isFinite(cloud) && cloud >= 70 ? `<p class="muted">\u2601\uFE0F ${escapeHtml(t("issCloudNote"))}</p>` : "";
 const crew = Number.isFinite(state.issCrew) ? `<div class="metric"><span>${escapeHtml(t("crewAboard"))}</span><strong>${state.issCrew}</strong></div>` : "";
-el("issContent").innerHTML = `<p class="iss-main-time">${escapeHtml(formatTime(pass.start))}</p><p class="muted">${escapeHtml(t("nextVisiblePass"))}</p><p class="route-line">${escapeHtml(pass.startDirection)} \u2192 ${escapeHtml(pass.endDirection)}</p><div class="metric-grid three"><div class="metric"><span>${escapeHtml(t("maximumAltitude"))}</span><strong>${escapeHtml(altitudeWords(pass.maxElevation))} \u00B7 ${Math.round(pass.maxElevation)}\u00B0</strong></div><div class="metric"><span>${escapeHtml(t("closestDistance"))}</span><strong>~${Math.round(pass.closestDistanceKm)} km</strong></div>${crew}</div>${cloudNote}`;
+el("issContent").innerHTML = `<p class="iss-main-time">${escapeHtml(formatTime(pass.start))}</p><p class="muted">${escapeHtml(t("nextVisiblePass"))}</p><p class="route-line">${escapeHtml(pass.startDirection)} \u2192 ${escapeHtml(pass.endDirection)}</p><div class="metric-grid three"><div class="metric"><span>${escapeHtml(t("maximumAltitude"))}</span><strong>${escapeHtml(altitudeWords(pass.visibleMaxElevation))} \u00B7 ${Math.round(pass.visibleMaxElevation)}\u00B0</strong></div><div class="metric"><span>${escapeHtml(t("closestDistance"))}</span><strong>~${Math.round(pass.closestDistanceKm)} km</strong></div>${crew}</div>${cloudNote}`;
 }
 function weatherAt(date) {
 const hourly = state.weather?.hourly;

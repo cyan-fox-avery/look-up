@@ -233,6 +233,8 @@ color: #c8d8e8;
 }
 .live-dot {
 display: inline-flex;
+flex-shrink: 0;
+white-space: nowrap;
 align-items: center;
 gap: 7px;
 font-size: 0.68rem;
