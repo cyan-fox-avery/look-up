@@ -54,4 +54,4 @@ Look Up has no account system or custom backend. The chosen location is saved in
 
 ## Deployment
 
-The project is designed for GitHub Pages. Put `index.html`, `style.css`, `app.js`, `favicon.svg`, `apple-touch-icon.png` and `og-image.png` in the repository root and enable Pages from the `main` branch.
+The project is designed for GitHub Pages. Put `index.html`, `style.css`, `app.js`, `favicon.png`, `apple-touch-icon.png` and `og-image.png` in the repository root and enable Pages from the `main` branch.
